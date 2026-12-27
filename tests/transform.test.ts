@@ -160,4 +160,34 @@ describe('transform', () => {
       expect(first.text.endsWith(' |')).toBe(true)
     }
   })
+
+  const drawn = async (text: string, columns: number): Promise<string[]> => {
+    const { shape } = recorder()
+    const out = await transformText(text, { columns, alignment: 'auto', markdown: true }, shape)
+    return (out ?? []).map(line => (line.kind === 'text' ? line.text : line.source))
+  }
+
+  test('a long Latin line inside an RTL message wraps without losing words', async () => {
+    const lines = await drawn('שלום\n- one two three four five six seven', 16)
+    for (const line of lines) expect(cellWidth(line) <= 16).toBe(true)
+    expect(lines.slice(1)).toEqual(['- one two three', '  four five six', '  seven'])
+  })
+
+  test('a long URL is broken rather than cut', async () => {
+    const url = 'https://example.com/' + 'a'.repeat(40)
+    for (const text of ['שלום\n' + url, 'שלום ' + url]) {
+      const lines = await drawn(text, 20)
+      for (const line of lines) expect(cellWidth(line) <= 20).toBe(true)
+      expect(lines.join('').includes(url)).toBe(true)
+    }
+  })
+
+  test('a table row wider than the viewport keeps every cell', async () => {
+    const lines = await drawn('| שלום | alpha beta gamma | delta epsilon |', 20)
+    for (const line of lines) expect(cellWidth(line) <= 20).toBe(true)
+    const all = lines.join('\n')
+    for (const cell of ['שלום', 'alpha beta gamma', 'delta epsilon']) {
+      expect(all.includes(cell) || all.includes(reverse(cell))).toBe(true)
+    }
+  })
 })
