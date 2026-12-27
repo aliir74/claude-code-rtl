@@ -4,7 +4,7 @@ import { cellWidth } from './cell-width'
 const ATOMIC = /^(?:`[^`\n]+`|https?:\/\/[^\s<>()\]]+)$/
 
 /** Breaks one oversize token into width-sized pieces, measured in cells. */
-const hardBreak = (token: string, width: number): string[] => {
+export const hardBreak = (token: string, width: number): string[] => {
   const pieces: string[] = []
   let piece = ''
 

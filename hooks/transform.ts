@@ -11,7 +11,7 @@ import {
   splitPrefix,
   splitTableRow,
 } from './segment'
-import { wrapBody } from './wrap'
+import { hardBreak, wrapBody } from './wrap'
 
 /** Turns logical lines into visual ones. One call per base direction. */
 export type Shaper = (lines: string[], dir: Direction) => Promise<string[]>
@@ -35,6 +35,19 @@ type Slot = {
   tokens: string[]
   /** Set for a table cell so the row can be rebuilt once every cell is back. */
   row?: { at: number; cell: number }
+}
+
+const wrapLatin = (line: string, opts: TransformOptions): string[] => {
+  if (cellWidth(line) <= opts.columns) return [line]
+
+  const marker = opts.markdown ? splitPrefix(line).prefix : ''
+  const lead = marker === '' ? (/^\s*/.exec(line)?.[0] ?? '') : marker
+  const indent = cellWidth(lead)
+  if (indent >= opts.columns) return [line]
+
+  return wrapBody(line.slice(lead.length), opts.columns - indent).map(
+    (piece, index) => (index === 0 ? lead : ' '.repeat(indent)) + piece,
+  )
 }
 
 /**
@@ -86,11 +99,13 @@ export async function transformText(
 
     for (const line of block.lines) {
       if (!hasRtl(line)) {
-        slots.push(null)
-        out.push({
-          kind: 'text',
-          text: opts.alignment === 'right' ? padLine(line, opts.columns, 'right', 'ltr') : line,
-        })
+        for (const piece of wrapLatin(line, opts)) {
+          slots.push(null)
+          out.push({
+            kind: 'text',
+            text: opts.alignment === 'right' ? padLine(piece, opts.columns, 'right', 'ltr') : piece,
+          })
+        }
         continue
       }
 
@@ -115,7 +130,7 @@ export async function transformText(
   if (pending.rtl.length > 0) shaped.rtl = await shape(pending.rtl, 'rtl')
   if (pending.ltr.length > 0) shaped.ltr = await shape(pending.ltr, 'ltr')
 
-  const rows = new Map<number, string[]>()
+  const rows = new Map<number, { cells: string[]; pieces: Map<number, string> }>()
 
   slots.forEach((slot, position) => {
     if (!slot) return
@@ -126,9 +141,10 @@ export async function transformText(
     const restored = slot.tokens.length === 0 ? visual : restoreTokens(visual, slot.tokens)
 
     if (slot.row) {
-      const cells = rows.get(slot.row.at) ?? []
-      cells[slot.row.cell] = (cells[slot.row.cell] ?? '') + restored
-      rows.set(slot.row.at, cells)
+      const row = rows.get(slot.row.at) ?? { cells: [], pieces: new Map<number, string>() }
+      row.cells[slot.row.cell] = (row.cells[slot.row.cell] ?? '') + restored
+      row.pieces.set(position, padLine(restored, opts.columns, opts.alignment, slot.dir))
+      rows.set(slot.row.at, row)
       return
     }
 
@@ -139,9 +155,18 @@ export async function transformText(
     }
   })
 
-  for (const [at, cells] of rows) {
-    out[at] = { kind: 'text', text: joinTableRow(cells.map(cell => cell ?? '')) }
+  for (const [at, { cells, pieces }] of rows) {
+    const joined = joinTableRow(cells.map(cell => cell ?? ''))
+    if (cellWidth(joined) <= opts.columns) {
+      out[at] = { kind: 'text', text: joined }
+      continue
+    }
+    for (const [position, text] of pieces) out[position] = { kind: 'text', text }
   }
 
-  return out
+  return out.flatMap(line =>
+    line.kind === 'text' && cellWidth(line.text) > opts.columns
+      ? hardBreak(line.text, opts.columns).map(text => ({ kind: 'text' as const, text }))
+      : [line],
+  )
 }
