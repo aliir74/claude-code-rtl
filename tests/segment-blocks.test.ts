@@ -41,4 +41,23 @@ describe('segment-blocks', () => {
   test('the empty string yields no blocks', () => {
     expect(splitBlocks('')).toEqual([])
   })
+
+  test('text after an indented block starts a new text block', () => {
+    expect(splitBlocks('یک\n\n\tcode\nدو')).toEqual([
+      { kind: 'text', lines: ['یک', ''] },
+      { kind: 'code', lines: ['code'] },
+      { kind: 'text', lines: ['دو'] },
+    ])
+  })
+
+  test('only a bare fence of the same character closes a block', () => {
+    expect(splitBlocks('```\n~~~\n```ts\n````\nبعد')).toEqual([
+      { kind: 'code', lines: ['~~~', '```ts'] },
+      { kind: 'text', lines: ['بعد'] },
+    ])
+  })
+
+  test('an indented line right after text stays text', () => {
+    expect(splitBlocks('یک\n    دو')).toEqual([{ kind: 'text', lines: ['یک', '    دو'] }])
+  })
 })

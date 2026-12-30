@@ -3,8 +3,8 @@ import { cellWidth } from './cell-width'
 /** Inline code spans and URLs are atomic: wrapping must not split them. */
 const ATOMIC = /^(?:`[^`\n]+`|https?:\/\/[^\s<>()\]]+)$/
 
-/** Breaks one oversize token into width-sized pieces, measured in cells. */
-const hardBreak = (token: string, width: number): string[] => {
+/** Breaks one oversize token into full width-sized pieces and what is left, measured in cells. */
+const hardBreak = (token: string, width: number): { full: string[]; rest: string } => {
   const pieces: string[] = []
   let piece = ''
 
@@ -17,9 +17,7 @@ const hardBreak = (token: string, width: number): string[] => {
     piece += char
   }
 
-  if (piece !== '') pieces.push(piece)
-
-  return pieces
+  return { full: pieces, rest: piece }
 }
 
 /**
@@ -61,9 +59,9 @@ export function wrapBody(body: string, width: number): string[] {
       continue
     }
 
-    const pieces = hardBreak(token, width)
-    for (let i = 0; i < pieces.length - 1; i += 1) lines.push(pieces[i] ?? '')
-    line = pieces[pieces.length - 1] ?? ''
+    const { full, rest } = hardBreak(token, width)
+    lines.push(...full)
+    line = rest
   }
 
   flush()

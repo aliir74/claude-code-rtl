@@ -13,7 +13,7 @@ const fakeFribidi = (on: On): void => {
     const stdin = e.init?.stdin ?? ''
     const stdout = stdin
       .split('\n')
-      .map(line => Array.from(line).reverse().join(''))
+      .map(line => Array.from(line).toReversed().join(''))
       .join('\n')
     return { value: { exitCode: 0, stdout, stderr: '' } }
   })
@@ -22,14 +22,13 @@ const fakeFribidi = (on: On): void => {
 /** Every string anywhere in a drawn tree. */
 const stringsOf = (node: unknown): string[] => {
   if (typeof node === 'string') return [node]
-  if (Array.isArray(node)) return node.flatMap(stringsOf)
   if (node && typeof node === 'object') {
-    return Object.values(node as Record<string, unknown>).flatMap(stringsOf)
+    return Object.values(node).flatMap(stringsOf)
   }
   return []
 }
 
-const reverse = (s: string): string => Array.from(s).reverse().join('')
+const reverse = (s: string): string => Array.from(s).toReversed().join('')
 
 describe('hook-assistant', () => {
   test('a Persian assistant message is drawn as a shaped column Box', async ($, on) => {
@@ -52,8 +51,7 @@ describe('hook-assistant', () => {
     fakeFribidi(on)
 
     const sentinel = 'SENTINEL-LATIN'
-    on('ui.render', { component: 'AssistantMessage' }, ($$, e, next) => {
-      void next
+    on('ui.render', { component: 'AssistantMessage' }, ($$, e) => {
       const { Text } = $$.ui.resolve(e)
       return Text({ children: [sentinel] })
     })
@@ -76,8 +74,7 @@ describe('hook-assistant', () => {
     })
 
     const sentinel = 'SENTINEL-FALLBACK'
-    on('ui.render', { component: 'AssistantMessage' }, ($$, e, next) => {
-      void next
+    on('ui.render', { component: 'AssistantMessage' }, ($$, e) => {
       const { Text } = $$.ui.resolve(e)
       return Text({ children: [sentinel] })
     })
@@ -97,8 +94,7 @@ describe('hook-assistant', () => {
     fakeFribidi(on)
 
     const sentinel = 'SENTINEL-NOVIEWPORT'
-    on('ui.render', { component: 'AssistantMessage' }, ($$, e, next) => {
-      void next
+    on('ui.render', { component: 'AssistantMessage' }, ($$, e) => {
       const { Text } = $$.ui.resolve(e)
       return Text({ children: [sentinel] })
     })
@@ -120,9 +116,8 @@ describe('hook-assistant', () => {
     // marker, so the hook must pass the row on rather than draw its own tree.
     // Standing in for the engine here lets the test read the text it received.
     let seen = ''
-    on('ui.render', { component: 'UserMessage' }, ($$, e, next) => {
-      void next
-      seen = (e.props as { text: string }).text
+    on('ui.render', { component: 'UserMessage' }, ($$, e) => {
+      seen = e.props.text
       const { Text } = $$.ui.resolve(e)
       return Text({ children: ['ENGINE-ROW'] })
     })
@@ -143,9 +138,8 @@ describe('hook-assistant', () => {
     fakeFribidi(on)
 
     let seen = ''
-    on('ui.render', { component: 'UserMessage' }, ($$, e, next) => {
-      void next
-      seen = (e.props as { text: string }).text
+    on('ui.render', { component: 'UserMessage' }, ($$, e) => {
+      seen = e.props.text
       const { Text } = $$.ui.resolve(e)
       return Text({ children: ['ENGINE-ROW'] })
     })
@@ -165,8 +159,7 @@ describe('hook-assistant', () => {
     fakeFribidi(on)
 
     const sentinel = 'SENTINEL-NOTBASH'
-    on('ui.render', { component: 'ToolResult' }, ($$, e, next) => {
-      void next
+    on('ui.render', { component: 'ToolResult' }, ($$, e) => {
       const { Text } = $$.ui.resolve(e)
       return Text({ children: [sentinel] })
     })
@@ -191,8 +184,7 @@ describe('hook-assistant', () => {
     fakeFribidi(on)
 
     const sentinel = 'SENTINEL-PERSISTED'
-    on('ui.render', { component: 'ToolResult' }, ($$, e, next) => {
-      void next
+    on('ui.render', { component: 'ToolResult' }, ($$, e) => {
       const { Text } = $$.ui.resolve(e)
       return Text({ children: [sentinel] })
     })
@@ -216,5 +208,33 @@ describe('hook-assistant', () => {
     })
 
     expect(stringsOf(tree).includes(sentinel)).toBe(true)
+  })
+
+  test('Bash and command output are drawn as shaped columns', async ($, on) => {
+    fakeFribidi(on)
+    const envelope = { surface: 'terminal', viewport: { columns: 40, rows: 20 } } as const
+
+    const command = await $.ui.render({
+      ...envelope,
+      component: 'CommandOutput',
+      requestId: 'r8',
+      props: { command: '/x', args: '', text: 'سلام دنیا', isErrored: false },
+    })
+    const bash = await $.ui.render({
+      ...envelope,
+      component: 'ToolResult',
+      requestId: 'r9',
+      props: {
+        tool_use_id: 't3',
+        tool: 'Bash',
+        output: { stdout: 'سلام دنیا', stderr: '', interrupted: false },
+        isErrored: false,
+      },
+    })
+
+    for (const tree of [command, bash]) {
+      expect(tree).toMatchObject({ type: 'Box' })
+      expect(stringsOf(tree).some(s => s.includes(reverse('سلام دنیا')))).toBe(true)
+    }
   })
 })

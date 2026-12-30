@@ -8,7 +8,7 @@
  */
 export class LruCache<V> {
   private readonly capacity: number
-  private readonly entries = new Map<string, V>()
+  private readonly entries = new Map<string, { value: V }>()
 
   constructor(capacity: number) {
     this.capacity = Math.max(1, Math.trunc(capacity))
@@ -19,23 +19,22 @@ export class LruCache<V> {
   }
 
   get(key: string): V | undefined {
-    if (!this.entries.has(key)) return undefined
+    const entry = this.entries.get(key)
+    if (!entry) return undefined
 
-    const value = this.entries.get(key) as V
     this.entries.delete(key)
-    this.entries.set(key, value)
+    this.entries.set(key, entry)
 
-    return value
+    return entry.value
   }
 
   set(key: string, value: V): void {
     if (this.entries.has(key)) this.entries.delete(key)
-    this.entries.set(key, value)
+    this.entries.set(key, { value })
 
-    while (this.entries.size > this.capacity) {
-      const oldest = this.entries.keys().next()
-      if (oldest.done === true) break
-      this.entries.delete(oldest.value)
+    for (const oldest of this.entries.keys()) {
+      if (this.entries.size <= this.capacity) break
+      this.entries.delete(oldest)
     }
   }
 }

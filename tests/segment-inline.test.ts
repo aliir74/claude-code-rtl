@@ -91,4 +91,9 @@ describe('segment-inline', () => {
     expect(text.includes(OPEN + 'aa' + CLOSE)).toBe(true)
     expect(restoreTokens(text, tokens)).toBe(body)
   })
+
+  test('a placeholder with no matching token is left as it is', () => {
+    const unknown = OPEN + 'c' + CLOSE
+    expect(restoreTokens(unknown, ['x'])).toBe(unknown)
+  })
 })

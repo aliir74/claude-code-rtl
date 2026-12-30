@@ -18,8 +18,7 @@ export type Shaper = (lines: string[], dir: Direction) => Promise<string[]>
 
 /** A line of the drawn tree: prose to print, or a code block to hand to Code. */
 export type RenderLine =
-  | { kind: 'text'; text: string }
-  | { kind: 'code'; source: string; language?: string }
+  { kind: 'text'; text: string } | { kind: 'code'; source: string; language?: string }
 
 export type TransformOptions = {
   columns: number
@@ -140,7 +139,7 @@ export async function transformText(
   })
 
   for (const [at, cells] of rows) {
-    out[at] = { kind: 'text', text: joinTableRow(cells.map(cell => cell ?? '')) }
+    out[at] = { kind: 'text', text: joinTableRow(cells) }
   }
 
   return out
