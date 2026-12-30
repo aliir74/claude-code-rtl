@@ -6,6 +6,12 @@ npm ci
 export PATH="$PWD/node_modules/.bin:$PATH"
 
 git ls-files -z '*.ts' '*.mts' | xargs -0 prettier --check
+# A lint rule can be switched off by the comment it bans, so look for those comments directly.
+suppressions='(oxlint|eslint)-(disable|enable)|type-coverage:ignore|prettier-ignore|@ts-(ignore|expect-error|nocheck)|(istanbul|v8|c8) ignore|node:coverage|pragma: no (cover|branch)|# *(noqa|type: *ignore|mypy:|ruff:|fmt:)'
+if git grep --untracked -nE "$suppressions" -- '*.ts' '*.mts' ':!.claude/types'; then
+  echo "Suppression comments are not allowed." >&2
+  exit 1
+fi
 oxlint .
 tsc
 tsc -p harness
