@@ -1,7 +1,6 @@
 /** A run of markdown lines, either prose to shape or code to leave alone. */
 export type Block =
-  | { kind: 'text'; lines: string[] }
-  | { kind: 'code'; lines: string[]; language?: string }
+  { kind: 'text'; lines: string[] } | { kind: 'code'; lines: string[]; language?: string }
 
 /** Opening or closing fence, with the info string when it opens. */
 const FENCE = /^\s{0,3}(```+|~~~+)\s*(\S*)/
@@ -17,9 +16,10 @@ const INDENT = /^(?: {4}|\t)/
 export function splitBlocks(markdown: string): Block[] {
   if (markdown === '') return []
 
-  const lines = markdown.split('\n')
   const blocks: Block[] = []
   let text: string[] = []
+  let indented: string[] | null = null
+  let fenced: { marker: string; language: string; body: string[] } | null = null
 
   const flushText = (): void => {
     if (text.length > 0) {
@@ -28,50 +28,58 @@ export function splitBlocks(markdown: string): Block[] {
     }
   }
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? ''
+  const flushIndented = (): void => {
+    if (indented) {
+      blocks.push({ kind: 'code', lines: indented })
+      indented = null
+    }
+  }
+
+  const flushFenced = (): void => {
+    if (fenced) {
+      const { body, language } = fenced
+      blocks.push(
+        language === '' ? { kind: 'code', lines: body } : { kind: 'code', lines: body, language },
+      )
+      fenced = null
+    }
+  }
+
+  for (const line of markdown.split('\n')) {
     const fence = FENCE.exec(line)
 
-    if (fence) {
-      flushText()
-
-      const marker = fence[1] ?? '```'
-      const language = fence[2] ?? ''
-      const body: string[] = []
-
-      i += 1
-      while (i < lines.length) {
-        const inner = lines[i] ?? ''
-        const closing = FENCE.exec(inner)
-        if (closing && (closing[1] ?? '').startsWith(marker[0] ?? '`') && (closing[2] ?? '') === '') {
-          break
-        }
-        body.push(inner)
-        i += 1
-      }
-
-      blocks.push(language === '' ? { kind: 'code', lines: body } : { kind: 'code', lines: body, language })
+    if (fenced) {
+      // The closing fence uses the opening character and carries no info string.
+      if (fence && String(fence[1]).startsWith(fenced.marker) && fence[2] === '') flushFenced()
+      else fenced.body.push(line)
       continue
     }
 
-    const previousIsBlank = text.length > 0 && (text[text.length - 1] ?? '') === ''
-    if (INDENT.test(line) && previousIsBlank) {
-      flushText()
-
-      const body: string[] = []
-      while (i < lines.length && INDENT.test(lines[i] ?? '')) {
-        body.push((lines[i] ?? '').replace(INDENT, ''))
-        i += 1
+    if (indented) {
+      if (INDENT.test(line)) {
+        indented.push(line.replace(INDENT, ''))
+        continue
       }
-      i -= 1
+      flushIndented()
+    }
 
-      blocks.push({ kind: 'code', lines: body })
+    if (fence) {
+      flushText()
+      fenced = { marker: String(fence[1]).charAt(0), language: String(fence[2]), body: [] }
+      continue
+    }
+
+    if (INDENT.test(line) && text.at(-1) === '') {
+      flushText()
+      indented = [line.replace(INDENT, '')]
       continue
     }
 
     text.push(line)
   }
 
+  flushFenced()
+  flushIndented()
   flushText()
 
   return blocks
@@ -98,8 +106,7 @@ export function splitPrefix(line: string): PrefixSplit {
   for (;;) {
     const match = PREFIX.exec(body)
     if (!match) break
-    const taken = match[1] ?? ''
-    if (taken === '') break
+    const taken = match[0]
     prefix += taken
     body = body.slice(taken.length)
   }
@@ -125,8 +132,7 @@ export type ProtectedBody = { text: string; tokens: string[] }
  * the whole span out instead leaves its Persian in logical order and the
  * terminal then prints that run backwards.
  */
-const TOKEN =
-  '(`[^`\\n]+`)|(https?://[^\\s<>()\\]]+)|(\\*\\*)([^*\\n]+)(\\*\\*)|(__)([^_\\n]+)(__)|(\\*)([^*\\n]+)(\\*)'
+const TOKEN = '`[^`\\n]+`|https?://[^\\s<>()\\]]+|\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*'
 
 const OPEN = String.fromCharCode(0xe000)
 const CLOSE = String.fromCharCode(0xe001)
@@ -157,20 +163,15 @@ const lift = (tokens: string[], run: string): string => {
  * position the outer pass is walking.
  */
 const protect = (body: string, tokens: string[]): string =>
-  body.replace(new RegExp(TOKEN, 'g'), (match, ...groups: (string | undefined)[]) => {
-    // An opaque run: inline code, then URL.
-    if (groups[0] !== undefined || groups[1] !== undefined) return lift(tokens, match)
+  body.replace(new RegExp(TOKEN, 'g'), match => {
+    // An opaque run: inline code or a URL.
+    if (!/^[*_]/.test(match)) return lift(tokens, match)
 
-    // The three emphasis alternatives, each an (open, inner, close) triple.
-    for (let at = 2; at + 2 < groups.length; at += 3) {
-      const open = groups[at]
-      const inner = groups[at + 1]
-      const close = groups[at + 2]
-      if (open === undefined || inner === undefined || close === undefined) continue
-      return lift(tokens, open) + protect(inner, tokens) + lift(tokens, close)
-    }
-
-    return match
+    // An emphasis span: a marker of one or two characters on each side.
+    const size = /^(?:\*\*|__)/.test(match) ? 2 : 1
+    const open = lift(tokens, match.slice(0, size))
+    const inner = protect(match.slice(size, -size), tokens)
+    return open + inner + lift(tokens, match.slice(-size))
   })
 
 /**
@@ -219,7 +220,7 @@ export function splitTableRow(line: string): string[] | null {
   let cell = ''
 
   for (let i = 0; i < inner.length; i += 1) {
-    const char = inner[i] ?? ''
+    const char = inner.charAt(i)
     if (char === '\\' && inner[i + 1] === '|') {
       cell += '\\|'
       i += 1

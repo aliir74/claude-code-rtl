@@ -1,5 +1,5 @@
 // The full transform over the REAL fribidi binary. Needs a subprocess, so it
-// runs under `npx --yes tsx --test harness/*.check.ts`, not `claude plugin test`.
+// runs under `npx tsx --test harness/*.check.ts`, not `claude plugin test`.
 import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -9,11 +9,9 @@ import { fribidiArgv, packStdin, unpackStdout } from '../hooks/fribidi-args'
 import type { Shaper } from '../hooks/transform'
 import { transformText } from '../hooks/transform'
 
-const available = spawnSync('fribidi', ['--version'], { encoding: 'utf8' }).status === 0
-
 const realShaper: Shaper = async (lines, dir) => {
-  const argv = fribidiArgv(dir, 'fribidi')
-  const result = spawnSync(argv[0] as string, argv.slice(1), {
+  const [command = '', ...args] = fribidiArgv(dir, 'fribidi')
+  const result = spawnSync(command, args, {
     input: packStdin(lines),
     encoding: 'utf8',
   })
@@ -30,10 +28,10 @@ const PARAGRAPH =
 /** The first logical word of the paragraph, shaped on its own. */
 const shapedFirstWord = async (): Promise<string> => {
   const [only] = await realShaper(['این'], 'rtl')
-  return only as string
+  return String(only)
 }
 
-test('every produced line fits the viewport', { skip: !available }, async () => {
+test('every produced line fits the viewport', async () => {
   const out = await transformText(
     PARAGRAPH,
     { columns: 30, alignment: 'auto', markdown: true },
@@ -50,33 +48,29 @@ test('every produced line fits the viewport', { skip: !available }, async () => 
   }
 })
 
-test(
-  'the paragraph STARTS on line 1: the reverse-then-wrap regression',
-  { skip: !available },
-  async () => {
-    // If the implementation ever shapes before wrapping, the paragraph's first
-    // word lands on the LAST line instead of the first. In a right-to-left
-    // visual line the logical first word sits at the RIGHT end.
-    const out = await transformText(
-      PARAGRAPH,
-      { columns: 30, alignment: 'auto', markdown: true },
-      realShaper,
-    )
-    assert.ok(out)
-    const first = out.find(line => line.kind === 'text' && line.text.trim() !== '')
-    assert.ok(first && first.kind === 'text')
+test('the paragraph STARTS on line 1: the reverse-then-wrap regression', async () => {
+  // If the implementation ever shapes before wrapping, the paragraph's first
+  // word lands on the LAST line instead of the first. In a right-to-left
+  // visual line the logical first word sits at the RIGHT end.
+  const out = await transformText(
+    PARAGRAPH,
+    { columns: 30, alignment: 'auto', markdown: true },
+    realShaper,
+  )
+  assert.ok(out)
+  const first = out.find(line => line.kind === 'text' && line.text.trim() !== '')
+  assert.ok(first && first.kind === 'text')
 
-    const runs = first.text.trim().split(' ')
-    const rightmost = runs[runs.length - 1] as string
-    assert.equal(
-      rightmost,
-      await shapedFirstWord(),
-      'the first visual line does not start the paragraph; got line: ' + first.text,
-    )
-  },
-)
+  const runs = first.text.trim().split(' ')
+  const rightmost = runs.at(-1)
+  assert.equal(
+    rightmost,
+    await shapedFirstWord(),
+    'the first visual line does not start the paragraph; got line: ' + first.text,
+  )
+})
 
-test('an inline code span and a URL come back byte-identical', { skip: !available }, async () => {
+test('an inline code span and a URL come back byte-identical', async () => {
   const out = await transformText(
     PARAGRAPH,
     { columns: 30, alignment: 'auto', markdown: true },
@@ -88,7 +82,7 @@ test('an inline code span and a URL come back byte-identical', { skip: !availabl
   assert.ok(joined.includes('https://example.com/a?b=c'), 'the URL was mangled')
 })
 
-test('a bullet marker stays at the line start', { skip: !available }, async () => {
+test('a bullet marker stays at the line start', async () => {
   const out = await transformText(
     '- سلام دنیا',
     { columns: 30, alignment: 'left', markdown: true },
@@ -108,7 +102,7 @@ test('a bullet marker stays at the line start', { skip: !available }, async () =
  */
 const shapedSpan = async (inner: string, dir: 'rtl' | 'ltr'): Promise<string> => {
   const [only] = await realShaper([inner], dir)
-  return only as string
+  return String(only)
 }
 
 const boldLine = async (inner: string): Promise<string> => {
@@ -123,14 +117,14 @@ const boldLine = async (inner: string): Promise<string> => {
   return first.text.trimEnd()
 }
 
-test('a bold Persian heading is shaped inside its markers', { skip: !available }, async () => {
+test('a bold Persian heading is shaped inside its markers', async () => {
   const inner = 'قانون کلی: وی هیچ‌وقت مستقیم'
   const line = await boldLine(inner)
   assert.ok(line.startsWith('**') && line.endsWith('**'), 'markers moved: ' + line)
   assert.equal(line.slice(2, -2), await shapedSpan(inner, 'rtl'))
 })
 
-test('a bold heading with an ltr base is shaped too', { skip: !available }, async () => {
+test('a bold heading with an ltr base is shaped too', async () => {
   // First strong letter is Latin, so baseDirection picks ltr for the line.
   const inner = '۱. Overnight oats (برای روزهای اداری، شب قبل آماده)'
   const line = await boldLine(inner)

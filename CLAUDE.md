@@ -6,13 +6,15 @@ working context for editing the code.
 
 ## Commands
 
-Run all four before calling a change done. None of them covers another.
+`bash .github/check.sh` runs everything CI runs (scope and thresholds in `CHECKS.md`). Its parts,
+after `npm ci`; none of them covers another:
 
 ```bash
-CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test .      # 118 tests: hooks + pure logic, fribidi mocked
-npx --yes tsx --test harness/*.check.ts                       # 12 tests: the real fribidi binary
-CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin validate --strict .   # structure: hooks, matchers, $ calls
-npx --yes -p typescript@latest tsc -p tsconfig.json           # types
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 npx claude plugin test .   # hooks + pure logic, fribidi mocked
+npx tsx --test harness/*.check.ts                              # the real fribidi binary
+npx vitest run --coverage                                      # coverage of hooks/, 100% required
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 npx claude plugin validate --strict <copy>   # see below
+npx tsc && npx tsc -p harness                                  # types
 ```
 
 `claude plugin validate .` inspects `marketplace.json` when it is present and the plugin manifest
@@ -66,7 +68,7 @@ looks exactly like the mod not being installed.
 - No npm dependencies in `hooks/`, and no Node imports. The hooks environment has no fs, network or
   process. Tests that need the real binary live in `harness/` and are named `*.check.ts`, because
   `claude plugin test` globs the whole plugin directory and refuses a module importing
-  `node:child_process`.
+  `node:child_process`. `harness/*.vitest.ts` is Vitest-only, for the same reason.
 - Every hook registration ends in `.catch(($, e, next) => next(e))`. A throw must fall back to the
   engine's own row, never break the transcript.
 - Regenerate the type contract after a Claude Code update: `claude -p '/plugin-types'`. Do not

@@ -58,7 +58,7 @@ export function cellWidth(s: string): number {
   let width = 0
 
   for (const char of s) {
-    const code = char.codePointAt(0) ?? 0
+    const code = Number(char.codePointAt(0))
     if (within(code, ZERO_RANGES)) continue
     if (code >= 0x20000 || within(code, WIDE_RANGES)) {
       width += 2

@@ -30,8 +30,8 @@ const KEY_SEPARATOR = String.fromCharCode(0)
 /** A terminal render event, the only surface this mod draws on. */
 type TerminalRender = RenderInput<RenderComponent, 'terminal'>
 
-/** What `next` is, once narrowed to the terminal render input. */
-type Next = (e: TerminalRender) => Promise<RenderElement> | RenderElement
+/** What a hook answers with: the engine's own row or a drawn tree. */
+type Drawn = Promise<RenderElement> | RenderElement
 
 /**
  * Everything the hooks share.
@@ -45,7 +45,6 @@ type Next = (e: TerminalRender) => Promise<RenderElement> | RenderElement
 type Context = {
   settings: Settings
   cache: LruCache<RenderLine[]>
-  logged: Set<string>
   disabled: boolean
   probed: Promise<boolean> | null
   /** The fribidi the probe actually got a version out of. */
@@ -71,26 +70,13 @@ const FRIBIDI_PATHS: readonly string[] = [
   '/opt/local/bin/fribidi',
 ]
 
-/**
- * Logs a line once and only once.
- *
- * `$.ui.log` appends to the transcript, and render hooks re-run on every
- * redraw and resize, so an undeduplicated log would append a row per frame,
- * and each row is itself new transcript content.
- */
-function note($: EngineInterface, ctx: Context, msg: string): void {
-  if (ctx.logged.has(msg)) return
-  ctx.logged.add(msg)
-  $.ui.log(msg)
-}
-
 /** Runs one fribidi call per batch of lines sharing a base direction. */
 function shaperOf($: EngineInterface, ctx: Context): Shaper {
   return async (lines, dir) => {
-    const { exitCode, stdout, stderr } = await $.process.run(
-      fribidiArgv(dir, ctx.resolved),
-      { stdin: packStdin(lines), timeoutMs: ctx.settings.timeoutMs },
-    )
+    const { exitCode, stdout, stderr } = await $.process.run(fribidiArgv(dir, ctx.resolved), {
+      stdin: packStdin(lines),
+      timeoutMs: ctx.settings.timeoutMs,
+    })
     if (exitCode !== 0) throw new Error(stderr)
 
     const out = unpackStdout(stdout, lines.length)
@@ -144,7 +130,9 @@ async function probe($: EngineInterface, ctx: Context): Promise<boolean> {
   // the whole session with no way back.
   if (ctx.attempts >= MAX_PROBE_ATTEMPTS) {
     ctx.disabled = true
-    note($, ctx, 'no runnable fribidi after ' + String(ctx.attempts) + ' tries: ' + failures.join('; '))
+    // `$.ui.log` appends to the transcript, so this must stay a one-off: once
+    // `disabled` is set no render probes again.
+    $.ui.log('no runnable fribidi after ' + String(ctx.attempts) + ' tries: ' + failures.join('; '))
   }
 
   return false
@@ -184,7 +172,7 @@ async function render(
     lines = shaped
   }
 
-  const t = await $.ui.resolve(e)
+  const t = $.ui.resolve(e)
 
   return treeOf(lines, t, gutter)
 }
@@ -197,21 +185,21 @@ async function render(
 async function draw(
   $: EngineInterface,
   ctx: Context,
-  e: TerminalRender,
-  next: Next,
+  e: RenderInput,
+  engineRow: () => Drawn,
   text: string,
   markdown: boolean,
   gutter?: Gutter,
 ): Promise<RenderElement> {
-  if (ctx.disabled || e.surface !== 'terminal' || !e.viewport) return next(e)
+  if (ctx.disabled || e.surface !== 'terminal' || !e.viewport) return engineRow()
   if (!(await (ctx.probed ??= probe($, ctx)))) {
     if (!ctx.disabled) ctx.probed = null
-    return next(e)
+    return engineRow()
   }
 
   const tree = await render($, ctx, e, e.viewport.columns, text, markdown, gutter)
 
-  return tree ?? next(e)
+  return tree ?? engineRow()
 }
 
 /**
@@ -223,7 +211,11 @@ async function draw(
  * a left-hand marker would sit at the END of the sentence and read as noise.
  * Set `replyBullet` to an empty string to turn it off.
  */
-function gutterFor(settings: Settings, isFirstOfReply: boolean, dir: 'rtl' | 'ltr'): Gutter | undefined {
+function gutterFor(
+  settings: Settings,
+  isFirstOfReply: boolean,
+  dir: 'rtl' | 'ltr',
+): Gutter | undefined {
   if (settings.replyBullet === '') return undefined
 
   const right = settings.alignment === 'right' || (settings.alignment === 'auto' && dir === 'rtl')
@@ -254,15 +246,15 @@ function shapedTextOf(lines: RenderLine[]): string {
 async function rewrite(
   $: EngineInterface,
   ctx: Context,
-  e: TerminalRender,
-  next: Next,
+  e: RenderInput,
+  engineRow: (text?: string) => Drawn,
   text: string,
   markdown: boolean,
 ): Promise<RenderElement> {
-  if (ctx.disabled || e.surface !== 'terminal' || !e.viewport) return next(e)
+  if (ctx.disabled || e.surface !== 'terminal' || !e.viewport) return engineRow()
   if (!(await (ctx.probed ??= probe($, ctx)))) {
     if (!ctx.disabled) ctx.probed = null
-    return next(e)
+    return engineRow()
   }
 
   // Extra slack beyond `margin`: the engine indents its own row, and a line
@@ -278,12 +270,24 @@ async function rewrite(
       { columns: width, alignment: ctx.settings.alignment, markdown },
       shaperOf($, ctx),
     )
-    if (shaped === null) return next(e)
+    if (shaped === null) return engineRow()
     ctx.cache.set(key, shaped)
     lines = shaped
   }
 
-  return next({ ...e, props: { ...e.props, text: shapedTextOf(lines) } } as TerminalRender)
+  return engineRow(shapedTextOf(lines))
+}
+
+/** A Bash result carrying its text; a call still running or refused has none. */
+function isBashOutput(
+  output: unknown,
+): output is Pick<BuiltinToolResults['Bash'], 'stdout' | 'persistedOutputPath'> {
+  return (
+    typeof output === 'object' &&
+    output !== null &&
+    'stdout' in output &&
+    typeof output.stdout === 'string'
+  )
 }
 
 export function register(on: On, options: PluginOptions): void {
@@ -292,7 +296,6 @@ export function register(on: On, options: PluginOptions): void {
   const ctx: Context = {
     settings,
     cache: new LruCache<RenderLine[]>(settings.cacheSize),
-    logged: new Set<string>(),
     disabled: false,
     probed: null,
     resolved: settings.fribidiPath,
@@ -303,8 +306,8 @@ export function register(on: On, options: PluginOptions): void {
     draw(
       $,
       ctx,
-      e as TerminalRender,
-      next as Next,
+      e,
+      () => next(e),
       e.props.text,
       true,
       gutterFor(ctx.settings, e.props.isFirstOfReply, baseDirection(e.props.text)),
@@ -314,21 +317,29 @@ export function register(on: On, options: PluginOptions): void {
   // A user row is handed back to the engine rather than drawn here: it carries
   // a background band and a prompt marker that an own tree would discard.
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) =>
-    rewrite($, ctx, e as TerminalRender, next as Next, e.props.text, true),
+    rewrite(
+      $,
+      ctx,
+      e,
+      text => next(text === undefined ? e : { ...e, props: { ...e.props, text } }),
+      e.props.text,
+      true,
+    ),
   ).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'CommandOutput' }, async ($, e, next) =>
-    draw($, ctx, e as TerminalRender, next as Next, e.props.text, false),
+    draw($, ctx, e, () => next(e), e.props.text, false),
   ).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     if (e.props.tool !== 'Bash') return next(e)
 
-    const out = e.props.output as BuiltinToolResults['Bash'] | null
+    const out = e.props.output
+    if (!isBashOutput(out)) return next(e)
     // A large Bash output lives in a file; redrawing stdout would present a
     // truncated view as though it were the whole thing.
-    if (!out || out.persistedOutputPath) return next(e)
+    if (out.persistedOutputPath) return next(e)
 
-    return draw($, ctx, e as TerminalRender, next as Next, out.stdout, false)
+    return draw($, ctx, e, () => next(e), out.stdout, false)
   }).catch(($, e, next) => next(e))
 }

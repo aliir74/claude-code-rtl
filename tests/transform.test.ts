@@ -13,7 +13,7 @@ const CLOSE = String.fromCharCode(0xe001)
 // placeholder's own delimiters, which fribidi never does.
 const reverse = (s: string): string => {
   const units = s.match(new RegExp(OPEN + '[a-z]+' + CLOSE + '|[\\s\\S]', 'g')) ?? []
-  return units.reverse().join('')
+  return units.toReversed().join('')
 }
 
 /** Records what it was asked to shape, and reverses each line. */
@@ -159,5 +159,71 @@ describe('transform', () => {
       expect(first.text.startsWith('| ')).toBe(true)
       expect(first.text.endsWith(' |')).toBe(true)
     }
+  })
+
+  test('plain mode keeps markdown markers inside the shaped line', async () => {
+    const { shape, calls } = recorder()
+    const out = await transformText(
+      '- سلام',
+      { columns: 20, alignment: 'left', markdown: false },
+      shape,
+    )
+    expect(calls).toEqual([{ lines: ['- سلام'], dir: 'rtl' }])
+    expect(out).toEqual([{ kind: 'text', text: 'مالس -' }])
+  })
+
+  test('a fence without a language carries none', async () => {
+    const { shape } = recorder()
+    const out = await transformText(
+      'سلام\n```\nraw\n```',
+      { columns: 20, alignment: 'left', markdown: true },
+      shape,
+    )
+    expect(out?.[1]).toEqual({ kind: 'code', source: 'raw' })
+  })
+
+  test('right alignment also pads a Latin-only line', async () => {
+    const { shape } = recorder()
+    const out = await transformText(
+      'سلام\nJSON',
+      { columns: 10, alignment: 'right', markdown: true },
+      shape,
+    )
+    expect(out?.[1]).toEqual({ kind: 'text', text: '      JSON' })
+  })
+
+  test('each base direction is shaped in its own call', async () => {
+    const { shape, calls } = recorder()
+    await transformText(
+      'سلام API\nAPI سلام',
+      { columns: 20, alignment: 'left', markdown: true },
+      shape,
+    )
+    expect(calls).toEqual([
+      { lines: ['سلام API'], dir: 'rtl' },
+      { lines: ['API سلام'], dir: 'ltr' },
+    ])
+  })
+
+  test('a cell wider than the viewport is put back together in its column', async () => {
+    const { shape } = recorder()
+    const out = await transformText(
+      '| سلام دنیا | نام |',
+      { columns: 5, alignment: 'left', markdown: true },
+      shape,
+    )
+    expect(out?.[0]).toEqual({ kind: 'text', text: '| مالسایند | مان |' })
+  })
+
+  test('a line the shaper did not return stays blank', async () => {
+    const out = await transformText(
+      'سلام\nدنیا',
+      { columns: 20, alignment: 'left', markdown: true },
+      async lines => lines.slice(0, 1),
+    )
+    expect(out).toEqual([
+      { kind: 'text', text: 'سلام' },
+      { kind: 'text', text: '' },
+    ])
   })
 })

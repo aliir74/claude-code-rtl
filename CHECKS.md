@@ -1,5 +1,24 @@
 # Repository checks
 
-Use Node 26. Run `bash .github/check.sh` from the repository root. The same command runs on pull requests and pushes to main.
+Run `bash .github/check.sh` from the repository root. CI runs the same command on pull requests and
+pushes to `main`. It needs Node 26 and `fribidi` on `PATH` (`brew install fribidi`, or
+`apt install libfribidi-bin`). `npm ci` installs the rest, including the Claude CLI. No login is used.
 
-Check formatting, lint and static types. Require 100% type coverage. Run the real FriBidi harness with 100% line, function and branch thresholds. The Claude plugin runtime tests require the Claude CLI.
+| Check                             | Scope                          | Required                                                                 |
+| --------------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| Prettier                          | TypeScript                     | no changes                                                               |
+| oxlint, type-aware                | all TypeScript                 | no findings; `any`, `!`, `@ts-*` and coverage-ignore comments are banned |
+| `tsc`                             | `hooks/`, `tests/`, `harness/` | no errors                                                                |
+| `type-coverage --strict`          | the same                       | 100%, so no `any` and no type assertions                                 |
+| Vitest                            | `hooks/**`, imported or not    | 100% statements, branches, functions and lines                           |
+| `harness/*.check.ts`              | the real FriBidi binary        | all pass, and a missing binary fails                                     |
+| `claude plugin test`              | the real plugin host           | all pass                                                                 |
+| `claude plugin validate --strict` | a copy of the shipped plugin   | no errors or warnings                                                    |
+
+`claude plugin test` cannot report coverage. Vitest therefore runs the same `tests/` files through
+`harness/testing-shim.ts`, and `harness/register.vitest.ts` drives `register.ts` with a fake engine.
+`tests/hook-assistant.test.ts` needs the real host, so only `claude plugin test` runs it.
+
+`.claude/types/` is excluded from formatting, lint and type coverage because Claude Code generates it.
+It was written by 2.1.273 and the pinned CLI is newer, so `claude plugin validate .` prints type
+warnings about `tests/`. They do not fail the check. Regenerating the types clears them.

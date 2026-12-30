@@ -48,4 +48,8 @@ describe('fribidi-args', () => {
   test('a trailing carriage return is dropped', () => {
     expect(unpackStdout('a\r\n', 1)).toEqual(['a'])
   })
+
+  test('output without a final newline still unpacks', () => {
+    expect(unpackStdout('x\ny', 2)).toEqual(['x', 'y'])
+  })
 })

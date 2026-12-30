@@ -40,9 +40,7 @@ export function settingsOf(options: PluginOptions): Settings {
   const bullet = options['replyBullet']
 
   return {
-    alignment: ALIGNMENTS.includes(alignment as Alignment)
-      ? (alignment as Alignment)
-      : DEFAULTS.alignment,
+    alignment: ALIGNMENTS.find(known => known === alignment) ?? DEFAULTS.alignment,
     fribidiPath: typeof path === 'string' && path.length > 0 ? path : DEFAULTS.fribidiPath,
     margin: clamped(options['margin'], 0, 64, DEFAULTS.margin),
     cacheSize: clamped(options['cacheSize'], 1, 4096, DEFAULTS.cacheSize),

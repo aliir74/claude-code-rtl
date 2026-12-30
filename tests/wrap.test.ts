@@ -42,4 +42,20 @@ describe('wrap', () => {
   test('a width of zero means no wrapping', () => {
     expect(wrapBody('سلام', 0)).toEqual(['سلام'])
   })
+
+  test('runs of spaces collapse to one', () => {
+    expect(wrapBody('سلام   دنیا', 20)).toEqual(['سلام دنیا'])
+  })
+
+  test('a body of spaces is one empty line', () => {
+    expect(wrapBody('   ', 20)).toEqual([''])
+  })
+
+  test('a hard-broken token leaves its tail open for the next word', () => {
+    expect(wrapBody('abcdefgh ij', 6)).toEqual(['abcdef', 'gh ij'])
+  })
+
+  test('a code span wider than the line stays whole', () => {
+    expect(wrapBody('سلام `getPrice()`', 6)).toEqual(['سلام', '`getPrice()`'])
+  })
 })
