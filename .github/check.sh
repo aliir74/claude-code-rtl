@@ -7,15 +7,18 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 
 git ls-files -z '*.ts' '*.mts' | xargs -0 prettier --check
 # A lint rule can be switched off by the comment it bans, so look for those comments directly.
-suppressions='(oxlint|eslint)-(disable|enable)|type-coverage:[[:space:]]*ignore|prettier-ignore|@ts-(ignore|expect-error|nocheck)|(istanbul|v8|c8)[[:space:]]+ignore|node:coverage|pragma[:[:space:]]*no[[:space:]]*(cover|branch)|# *(noqa|type: *ignore|mypy:|ruff:|fmt:)'
-if git grep --untracked -niE "$suppressions" -- '*.ts' '*.mts' ':!.claude/types'; then
-  echo "Suppression comments are not allowed." >&2
-  exit 1
-else
-  status=$?
-  # Only status 1 means there were no matches.
-  if (( status != 1 )); then exit "$status"; fi
-fi
+git ls-files -z --cached --others --exclude-standard -- '*.ts' '*.mts' ':!.claude/types' | node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const blocked = /(?:oxlint|eslint)-(?:disable|enable)|type-coverage:\s*ignore|prettier-ignore|@ts-(?:ignore|expect-error|nocheck)|(?:istanbul|v8|c8)\s+(?:ignore|disable)|node:coverage|pragma[:\s]*no\s*(?:cover|branch)|#\s*(?:noqa|type:\s*ignore|ty:\s*ignore|mypy:|ruff:|fmt:)/i;
+const files = readFileSync(0,"utf8").split("\0").filter(Boolean);
+if (!files.length) throw new Error("No sources found");
+for (const path of files) {
+  const source = readFileSync(path,"utf8");
+  if (blocked.test(source)) {
+    console.error(path + ": suppression directives are forbidden");
+    process.exitCode = 1;
+  }
+}'
 oxlint .
 tsc
 tsc -p harness
